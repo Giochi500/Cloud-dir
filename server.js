@@ -13,7 +13,7 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static('public'));
 
-const SALARY_DIR = 'C:\\Users\\Legion\\OneDrive\\დოკუმენტები\\My app\\data';
+const SALARY_DIR = process.env.SALARY_DIR || 'D:\\Cloude-dir\\data';
 
 // PostgreSQL connection
 const pool = new Pool({
@@ -128,13 +128,22 @@ function writeExcelFile(filePath, data, headers) {
   }
 }
 
-// POST: Register new user
+// POST: Register new user (only HR and Manager roles allowed)
 app.post('/api/register', async (req, res) => {
   try {
     const { username, email, password, role, department } = req.body;
 
     if (!username || !email || !password || !role) {
       return res.status(400).json({ error: 'Missing required fields' });
+    }
+
+    // Prevent self-registration as admin
+    if (role === 'admin') {
+      return res.status(403).json({ error: 'Admin role can only be assigned by system administrators' });
+    }
+
+    if (!['manager', 'hr'].includes(role)) {
+      return res.status(400).json({ error: 'Invalid role. Only manager and hr roles are allowed' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -192,8 +201,8 @@ app.get('/api/user', (req, res) => {
   res.json({ user: req.user });
 });
 
-// GET: List all employees
-app.get('/api/employees', (req, res) => {
+// GET: List all employees (requires authentication)
+app.get('/api/employees', verifyToken, (req, res) => {
   try {
     const files = getSalaryFiles();
     const monthKey = Object.keys(files)[0];
@@ -221,8 +230,8 @@ app.get('/api/employees', (req, res) => {
   }
 });
 
-// GET: Get salary data for specific month
-app.get('/api/salary/:month', (req, res) => {
+// GET: Get salary data for specific month (requires authentication)
+app.get('/api/salary/:month', verifyToken, (req, res) => {
   try {
     const month = req.params.month; // e.g., "2026.06"
     const files = getSalaryFiles();
@@ -238,8 +247,8 @@ app.get('/api/salary/:month', (req, res) => {
   }
 });
 
-// GET: Get available months
-app.get('/api/months', (req, res) => {
+// GET: Get available months (requires authentication)
+app.get('/api/months', verifyToken, (req, res) => {
   try {
     const files = getSalaryFiles();
     const months = Object.keys(files).sort();
@@ -249,8 +258,8 @@ app.get('/api/months', (req, res) => {
   }
 });
 
-// GET: Get unique positions/titles
-app.get('/api/positions', (req, res) => {
+// GET: Get unique positions/titles (requires authentication)
+app.get('/api/positions', verifyToken, (req, res) => {
   try {
     const files = getSalaryFiles();
     const monthKey = Object.keys(files)[0];
@@ -268,7 +277,7 @@ app.get('/api/positions', (req, res) => {
 });
 
 // POST: Add new employee (admin, hr only)
-app.post('/api/add-employee/:month', (req, res) => {
+app.post('/api/add-employee/:month', verifyToken, checkRole(['admin', 'hr']), (req, res) => {
   try {
     const { month } = req.params;
     const { name, position, location, department, personalId, contractType, salary } = req.body;
@@ -329,7 +338,7 @@ app.post('/api/add-employee/:month', (req, res) => {
 });
 
 // DELETE: Delete employee (admin, hr only)
-app.delete('/api/delete-employee/:month/:employeeId', (req, res) => {
+app.delete('/api/delete-employee/:month/:employeeId', verifyToken, checkRole(['admin', 'hr']), (req, res) => {
   try {
     const { month, employeeId } = req.params;
     const empIdx = parseInt(employeeId) - 1;
@@ -366,7 +375,7 @@ app.delete('/api/delete-employee/:month/:employeeId', (req, res) => {
 });
 
 // PUT: Update salary entry for employee (admin, hr only)
-app.put('/api/salary/:month/:employeeId', (req, res) => {
+app.put('/api/salary/:month/:employeeId', verifyToken, checkRole(['admin', 'hr']), (req, res) => {
   try {
     const { month, employeeId } = req.params;
     const { ავანსი, გამომუშავებით, მოჭრილი } = req.body;
