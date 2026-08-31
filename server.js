@@ -6,12 +6,30 @@ const fs = require('fs');
 const { Pool } = require('pg');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 app.use(express.static('public'));
+
+// Rate limiting
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5, // 5 attempts
+  message: 'Too many login attempts, please try again later',
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const adminCreateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 10, // 10 attempts
+  message: 'Too many user creation attempts',
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 const SALARY_DIR = process.env.SALARY_DIR || 'D:\\Cloude-dir\\data';
 
@@ -128,42 +146,61 @@ function writeExcelFile(filePath, data, headers) {
   }
 }
 
-// POST: Register new user (only HR and Manager roles allowed)
-app.post('/api/register', async (req, res) => {
+// POST: Create user (admin only - protected endpoint)
+app.post('/api/users', verifyToken, checkRole(['admin']), adminCreateLimiter, async (req, res) => {
   try {
     const { username, email, password, role, department } = req.body;
 
+    // Validation
     if (!username || !email || !password || !role) {
       return res.status(400).json({ error: 'Missing required fields' });
     }
 
-    // Prevent self-registration as admin
-    if (role === 'admin') {
-      return res.status(403).json({ error: 'Admin role can only be assigned by system administrators' });
+    // Validate username format
+    if (!/^[a-zA-Z0-9_.-]{3,}$/.test(username)) {
+      return res.status(400).json({ error: 'Invalid username format' });
     }
 
-    if (!['manager', 'hr'].includes(role)) {
-      return res.status(400).json({ error: 'Invalid role. Only manager and hr roles are allowed' });
+    // Validate email format
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Invalid email format' });
     }
 
+    // Validate password strength (12+ characters)
+    if (typeof password !== 'string' || password.length < 12) {
+      return res.status(400).json({ error: 'Password must be at least 12 characters' });
+    }
+
+    // Strict role validation
+    const allowedRoles = ['admin', 'manager', 'hr'];
+    if (!allowedRoles.includes(role)) {
+      return res.status(400).json({ error: 'Invalid role' });
+    }
+
+    // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
 
+    // Create user
     const result = await pool.query(
-      'INSERT INTO users (username, email, password, role, department) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, email, role',
+      'INSERT INTO users (username, email, password, role, department) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, email, role, created_at',
       [username, email, hashedPassword, role, department || null]
     );
+
+    // Log user creation (NOT password or hash)
+    console.log(`[AUDIT] User created: ${result.rows[0].username} (${role}) by admin ${req.user.username}`);
 
     res.json({ success: true, user: result.rows[0] });
   } catch (err) {
     if (err.code === '23505') {
-      return res.status(400).json({ error: 'Username or email already exists' });
+      return res.status(409).json({ error: 'Unable to create account' });
     }
-    res.status(500).json({ error: err.message });
+    console.error('Error creating user:', err.message);
+    res.status(500).json({ error: 'Server error' });
   }
 });
 
-// POST: Login
-app.post('/api/login', async (req, res) => {
+// POST: Login (with rate limiting)
+app.post('/api/login', loginLimiter, async (req, res) => {
   try {
     const { username, password } = req.body;
 
@@ -196,8 +233,8 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// GET: Current user
-app.get('/api/user', (req, res) => {
+// GET: Current user (requires authentication)
+app.get('/api/user', verifyToken, (req, res) => {
   res.json({ user: req.user });
 });
 
@@ -415,9 +452,9 @@ app.put('/api/salary/:month/:employeeId', verifyToken, checkRole(['admin', 'hr']
   }
 });
 
-// Serve index.html for root
+// Serve login.html for root
 app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'dashboard.html'));
+  res.sendFile(path.join(__dirname, 'public', 'login.html'));
 });
 
 const PORT = process.env.PORT || 3000;

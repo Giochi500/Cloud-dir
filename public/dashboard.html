@@ -343,12 +343,22 @@
     </div>
 
     <script>
-        const API_URL = 'http://localhost:3000/api';
+        const API_URL = '/api';
         let currentMonth = null;
         let currentData = [];
         let originalData = [];
         let activeFilters = {};
         let editingCell = null;
+
+        // Check authentication on page load
+        function checkAuthentication() {
+            const token = localStorage.getItem('token');
+            if (!token) {
+                window.location.href = '/login.html';
+                return false;
+            }
+            return true;
+        }
 
         // Get token from localStorage
         function getToken() {
@@ -357,25 +367,49 @@
 
         // Make authenticated API call
         async function apiCall(url, options = {}) {
+            const token = getToken();
+            if (!token) {
+                window.location.href = '/login.html';
+                return;
+            }
+
             const headers = {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${getToken()}`,
+                'Authorization': `Bearer ${token}`,
                 ...options.headers
             };
-            return fetch(url, { ...options, headers });
+
+            const response = await fetch(url, { ...options, headers });
+
+            // If unauthorized, redirect to login
+            if (response.status === 401) {
+                localStorage.removeItem('token');
+                localStorage.removeItem('user');
+                window.location.href = '/login.html';
+                return;
+            }
+
+            return response;
         }
 
         // Load user info
         async function loadUserInfo() {
             try {
-                const res = await fetch(`${API_URL}/user`);
+                const res = await apiCall(`${API_URL}/user`);
+                if (!res) return;
+
                 const data = await res.json();
-                if (res.ok) {
+                if (res.ok && data.user) {
                     document.getElementById('userName').textContent = `${data.user.username}`;
                     document.getElementById('userRole').textContent = `Role: ${data.user.role}`;
+                } else {
+                    throw new Error('Failed to load user info');
                 }
             } catch (err) {
                 console.error('Error loading user info:', err);
+                localStorage.removeItem('token');
+                localStorage.removeItem('user');
+                window.location.href = '/login.html';
             }
         }
 
@@ -402,14 +436,13 @@
         // Load available months
         async function loadMonths() {
             try {
-                console.log('Token:', getToken());
-                const res = await fetch(`${API_URL}/months`);
-                console.log('Response status:', res.status, 'ok:', res.ok);
-                if (!res.ok) {
-                    throw new Error(`Error ${res.status}: ${res.statusText}`);
-                }
+                const res = await apiCall(`${API_URL}/months`);
+                if (!res) return;
+
                 const months = await res.json();
-                console.log('Months data:', months);
+                if (!res.ok) {
+                    throw new Error(months.error || 'Failed to load months');
+                }
 
                 const select = document.getElementById('monthSelect');
                 select.innerHTML = '';
@@ -433,8 +466,13 @@
         // Load unique positions for filter
         async function loadPositions() {
             try {
-                const res = await fetch(`${API_URL}/positions`);
+                const res = await apiCall(`${API_URL}/positions`);
+                if (!res) return;
+
                 const positions = await res.json();
+                if (!res.ok) {
+                    throw new Error(positions.error || 'Failed to load positions');
+                }
 
                 const select = document.getElementById('positionFilter');
                 positions.forEach(pos => {
@@ -455,9 +493,12 @@
                 const content = document.getElementById('content');
                 content.innerHTML = '<div class="loading">Loading salary data...</div>';
 
-                const res = await fetch(`${API_URL}/salary/${month}`);
+                const res = await apiCall(`${API_URL}/salary/${month}`);
+                if (!res) return;
+
                 if (!res.ok) {
-                    throw new Error(`Error ${res.status}: ${res.statusText}`);
+                    const error = await res.json();
+                    throw new Error(error.error || 'Failed to load salary data');
                 }
                 const data = await res.json();
 
@@ -634,11 +675,12 @@
             }
 
             try {
-                const res = await fetch(`${API_URL}/delete-employee/${currentMonth}/${idx + 1}`, {
-                    method: 'DELETE',
-                    headers: { 'Content-Type': 'application/json' }
+                const res = await apiCall(`${API_URL}/delete-employee/${currentMonth}/${idx + 1}`, {
+                    method: 'DELETE'
                 });
+                if (!res) return;
 
+                const data = await res.json();
                 if (res.ok) {
                     showSuccess('Employee deleted successfully!');
                     loadSalaryData(currentMonth);
@@ -776,11 +818,8 @@
             }
 
             try {
-                console.log('Sending to API:', `${API_URL}/add-employee/${currentMonth}`);
-
-                const res = await fetch(`${API_URL}/add-employee/${currentMonth}`, {
+                const res = await apiCall(`${API_URL}/add-employee/${currentMonth}`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         name,
                         personalId,
@@ -791,11 +830,9 @@
                         salary: salaryValue
                     })
                 });
+                if (!res) return;
 
-                console.log('Response status:', res.status);
                 const data = await res.json();
-                console.log('Response data:', data);
-
                 if (res.ok) {
                     showSuccess('Employee added successfully!');
                     closeAddEmployeeModal();
@@ -840,13 +877,13 @@
 
                 // Save to API
                 try {
-                    const res = await fetch(`${API_URL}/salary/${currentMonth}/${rowIdx + 1}`, {
+                    const res = await apiCall(`${API_URL}/salary/${currentMonth}/${rowIdx + 1}`, {
                         method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             [fieldName]: newValue
                         })
                     });
+                    if (!res) return;
 
                     if (res.ok) {
                         showSuccess('Data saved successfully!');
@@ -909,8 +946,10 @@
         document.getElementById('addEmployeeForm').addEventListener('submit', saveNewEmployee);
 
         // Initialize
-        loadUserInfo();
-        loadMonths();
+        if (checkAuthentication()) {
+            loadUserInfo();
+            loadMonths();
+        }
     </script>
 </body>
 </html>

@@ -143,17 +143,6 @@
       font-size: 14px;
     }
 
-    #registerForm {
-      display: none;
-    }
-
-    .register-only {
-      display: none;
-    }
-
-    #registerForm .register-only {
-      display: block;
-    }
   </style>
 </head>
 <body>
@@ -176,61 +165,16 @@
           <input type="password" id="password" required>
         </div>
         <button type="submit" class="btn btn-primary">Sign In</button>
-        <p class="toggle-text">No account? <a onclick="toggleForms()">Create one</a></p>
-      </form>
-
-      <!-- Register Form -->
-      <form id="registerForm">
-        <div class="form-group">
-          <label for="regUsername">Username</label>
-          <input type="text" id="regUsername" required>
-        </div>
-        <div class="form-group">
-          <label for="regEmail">Email</label>
-          <input type="email" id="regEmail" required>
-        </div>
-        <div class="form-group">
-          <label for="regPassword">Password</label>
-          <input type="password" id="regPassword" required>
-        </div>
-        <div class="form-group register-only">
-          <label for="regRole">Role</label>
-          <select id="regRole" required>
-            <option value="">Select Role</option>
-            <option value="admin">Admin</option>
-            <option value="manager">Manager</option>
-            <option value="hr">HR</option>
-          </select>
-        </div>
-        <div class="form-group register-only">
-          <label for="regDepartment">Department (Optional)</label>
-          <input type="text" id="regDepartment">
-        </div>
-        <button type="submit" class="btn btn-primary">Create Account</button>
-        <p class="toggle-text">Already have an account? <a onclick="toggleForms()">Sign in</a></p>
+        <p class="toggle-text">Need an account? Contact your administrator</p>
       </form>
     </div>
   </div>
 
   <script>
-    function toggleForms() {
-      document.getElementById('loginForm').style.display =
-        document.getElementById('loginForm').style.display === 'none' ? 'block' : 'none';
-      document.getElementById('registerForm').style.display =
-        document.getElementById('registerForm').style.display === 'none' ? 'block' : 'none';
-      clearMessages();
-    }
-
     function showError(msg) {
       document.getElementById('error').textContent = msg;
       document.getElementById('error').style.display = 'block';
       document.getElementById('success').style.display = 'none';
-    }
-
-    function showSuccess(msg) {
-      document.getElementById('success').textContent = msg;
-      document.getElementById('success').style.display = 'block';
-      document.getElementById('error').style.display = 'none';
     }
 
     function clearMessages() {
@@ -260,39 +204,6 @@
         localStorage.setItem('token', data.token);
         localStorage.setItem('user', JSON.stringify(data.user));
         window.location.href = '/dashboard.html';
-      } catch (err) {
-        showError('Connection error: ' + err.message);
-      }
-    });
-
-    document.getElementById('registerForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const username = document.getElementById('regUsername').value;
-      const email = document.getElementById('regEmail').value;
-      const password = document.getElementById('regPassword').value;
-      const role = document.getElementById('regRole').value;
-      const department = document.getElementById('regDepartment').value;
-
-      try {
-        const res = await fetch('/api/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, email, password, role, department: department || null })
-        });
-
-        const data = await res.json();
-
-        if (!res.ok) {
-          showError(data.error || 'Registration failed');
-          return;
-        }
-
-        showSuccess('Account created! Redirecting to login...');
-        setTimeout(() => {
-          document.getElementById('regUsername').value = username;
-          document.getElementById('password').value = password;
-          toggleForms();
-        }, 1500);
       } catch (err) {
         showError('Connection error: ' + err.message);
       }
