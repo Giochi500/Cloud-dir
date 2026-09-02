@@ -5,7 +5,11 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "test:startup": "node tests/startup-sequence.test.js",
+    "test:listener": "node tests/listener-lifecycle.test.js",
+    "test:shutdown": "node tests/graceful-shutdown.test.js",
+    "test:all": "npm run test:startup && npm run test:shutdown && npm run test:listener"
   },
   "keywords": [
     "salary",

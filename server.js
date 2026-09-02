@@ -9,6 +9,11 @@ const bcrypt = require('bcryptjs');
 const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 
+const { startupSequence } = require('./lib/startup-sequence');
+const { validateStartupConfig } = require('./lib/config-validation');
+const { createListenerAdapter } = require('./lib/listener-adapter');
+const { createGracefulShutdown } = require('./lib/graceful-shutdown');
+
 const app = express();
 app.use(cors());
 app.use(express.json());
@@ -58,8 +63,6 @@ async function initDatabase() {
     console.error('Error initializing database:', err);
   }
 }
-
-initDatabase();
 
 // JWT middleware
 function verifyToken(req, res, next) {
@@ -457,8 +460,74 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'login.html'));
 });
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`Server running at http://localhost:${PORT}`);
-  console.log(`Salary directory: ${SALARY_DIR}`);
-});
+// Start application only if this is the entry point (not imported as module)
+if (require.main === module) {
+  startApplication().catch((err) => {
+    // eslint-disable-next-line no-console
+    console.error('Failed to start application:', err.message);
+    process.exit(1);
+  });
+}
+
+/**
+ * Start the application with proper startup orchestration
+ * Orchestrates: validate config → initialize database → start listening
+ * Sets up graceful shutdown handlers
+ */
+async function startApplication() {
+  let server;
+
+  try {
+    // Execute startup sequence
+    server = await startupSequence({
+      validateConfig: validateStartupConfig,
+      app,
+      initDatabase,
+      createListener: createListenerAdapter,
+      onError: (err) => {
+        // eslint-disable-next-line no-console
+        console.error('❌ Startup failed:', err.message);
+      }
+    });
+
+    // Log success
+    // eslint-disable-next-line no-console
+    console.log(`Salary directory: ${SALARY_DIR}`);
+
+    // Set up graceful shutdown on SIGINT/SIGTERM
+    const shutdownHandler = createGracefulShutdown({
+      server,
+      pool,
+      onCleanupError: (err) => {
+        // eslint-disable-next-line no-console
+        console.error('Cleanup error:', err.message);
+      }
+    });
+
+    process.on('SIGINT', shutdownHandler);
+    process.on('SIGTERM', shutdownHandler);
+
+    return server;
+  } catch (err) {
+    // Startup failed - clean up partial state
+    if (server) {
+      try {
+        server.close();
+      } catch (e) {
+        // Ignore close errors during shutdown
+      }
+    }
+
+    try {
+      await pool.end();
+    } catch (e) {
+      // Ignore pool errors during shutdown
+    }
+
+    throw err;
+  }
+}
+
+// Export for testing
+module.exports = { app, pool, startApplication };
+
